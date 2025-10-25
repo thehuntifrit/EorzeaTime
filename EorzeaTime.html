@@ -1,102 +1,291 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <title>FFXIV エオルゼア時間・天候シード・月齢</title>
-  <style>
-    body { font-family: sans-serif; background: #f4f4f4; padding: 20px; }
-    h1 { color: #333; }
-    #result { margin-top: 20px; padding: 10px; background: #fff; border: 1px solid #ccc; }
-    /* モーダル */
-    .modal {
-      display: none; position: fixed; z-index: 1; left: 0; top: 0;
-      width: 100%; height: 100%; background-color: rgba(0,0,0,0.4);
-    }
-    .modal-content {
-      background: #fff; margin: 15% auto; padding: 20px;
-      border: 1px solid #888; width: 300px;
-    }
-    .close { float: right; font-size: 20px; cursor: pointer; }
-    button { margin-top: 10px; padding: 8px 12px; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>エオルゼア時間・天候シード計算機</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font setting -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* Slate-900 */
+            color: #e2e8f0; /* Slate-200 */
+        }
+        /* カスタムスクロールバー（見やすいように） */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        /* モーダル表示 */
+        .modal {
+            transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
+        }
+        .moon-phase {
+            display: inline-block;
+            width: 1.25rem;
+            height: 1.25rem;
+            line-height: 1.25rem;
+            text-align: center;
+            border-radius: 50%;
+            background-color: #334155;
+            color: #fcd34d;
+        }
+    </style>
 </head>
-<body>
-  <h1>エオルゼア時間・天候シード・月齢</h1>
-  <button id="openModalBtn">日時を入力</button>
+<body class="p-4 md:p-8 min-h-screen">
 
-  <!-- モーダル -->
-  <div id="myModal" class="modal">
-    <div class="modal-content">
-      <span class="close">&times;</span>
-      <label for="datetime">リアル日時:</label><br>
-      <input type="datetime-local" id="datetime"><br>
-      <button id="submitBtn">変換</button>
+    <div id="app" class="max-w-4xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl font-bold text-sky-400">FF14 エオルゼア計算機</h1>
+            <p class="text-sm text-slate-400 mt-1">現実時刻 (JST) に基づくET、シード、月齢の計算</p>
+        </header>
+
+        <!-- 入力フォーム -->
+        <div class="bg-slate-800 p-6 rounded-xl shadow-lg mb-8">
+            <label for="input-datetime" class="block text-sm font-medium mb-2 text-slate-300">
+                現実時刻を入力 (JST)
+            </label>
+            <input type="datetime-local" id="input-datetime" class="w-full p-3 rounded-lg bg-slate-700 text-slate-100 border border-slate-600 focus:ring-sky-500 focus:border-sky-500" />
+            <div class="mt-4 flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-4">
+                <button onclick="calculate()" class="w-full sm:w-1/2 bg-sky-600 hover:bg-sky-700 text-white font-semibold py-2 rounded-lg transition duration-150">
+                    計算する
+                </button>
+                <button onclick="setCurrentTime()" class="w-full sm:w-1/2 bg-slate-600 hover:bg-slate-700 text-white font-semibold py-2 rounded-lg transition duration-150">
+                    現在時刻を設定
+                </button>
+            </div>
+        </div>
+
+        <!-- 結果表示エリア -->
+        <div id="results" class="space-y-6">
+
+            <!-- エオルゼア時間・月齢カード -->
+            <div class="bg-slate-800 p-6 rounded-xl shadow-lg">
+                <h2 class="text-xl font-semibold mb-4 text-sky-400 border-b border-slate-700 pb-2">基本情報</h2>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <div class="p-3 bg-slate-700 rounded-lg">
+                        <p class="text-xs text-slate-400">エオルゼア時間 (ET)</p>
+                        <p id="et-time" class="text-2xl font-bold text-white">--:--</p>
+                    </div>
+                    <div class="p-3 bg-slate-700 rounded-lg">
+                        <p class="text-xs text-slate-400">月齢 (Moon Phase)</p>
+                        <p id="moon-phase" class="text-2xl font-bold text-white">--</p>
+                    </div>
+                    <div class="p-3 bg-slate-700 rounded-lg md:col-span-1 col-span-2">
+                        <p class="text-xs text-slate-400">天候シード (0-99)</p>
+                        <p id="weather-seed" class="text-2xl font-bold text-yellow-400">--</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
     </div>
-  </div>
 
-  <div id="result"></div>
+    <script>
+        // --- 1. 天候データ定義 (Urqopacha関連のデータは天候シード計算に不要なため削除) ---
+        const weaName = {
+            "001": ["快晴", "Clear Skies"],
+            "002": ["晴れ", "Fair Skies"],
+            "005": ["曇り", "Clouds"],
+            "010": ["霧", "Fog"],
+            "011": ["雪", "Snow"],
+            "013": ["風", "Wind"],
+            // 天候シード計算には不要ですが、他の情報が含まれている可能性があるため最小限を残します
+            "003": ["灼熱波", "Heat Waves"], "004": ["熱波", "Hot Spells"],
+            "006": ["雨", "Rain"], "007": ["暴雨", "Showers"], "008": ["雷", "Thunder"],
+            "009": ["雷雨", "Thunderstorms"], "012": ["吹雪", "Blizzards"],
+            "014": ["暴風", "Gales"], "015": ["砂塵", "Dust Storms"], "016": ["砂嵐", "Sandstorms"],
+        };
+        
+        // --- 2. 天候・時刻計算関数 ---
 
-  <script>
-    // === Garland Tools 準拠の関数群 ===
-    function getEorzeaTime(date = new Date()) {
-      const unixSeconds = Math.floor(date.getTime() / 1000);
-      const eorzeaTotalSeconds = Math.floor(unixSeconds * 20.571428571);
-      const eorzeaDaySeconds = eorzeaTotalSeconds % 86400;
-      const hours = Math.floor(eorzeaDaySeconds / 3600);
-      const minutes = Math.floor((eorzeaDaySeconds % 3600) / 60);
-      return { hours, minutes };
-    }
+        /**
+         * 現在の時刻をJSTのISO文字列 (YYYY-MM-DDTHH:MM) に変換し、inputに設定
+         */
+        function toJstAdjustedIsoString(date) {
+            // ローカル時刻とUTCの時差 (分)
+            const offsetMinutes = date.getTimezoneOffset();
+            // JST (UTC+9) とローカルタイムの差を計算 (ミリ秒)
+            // JSTオフセット (540分 = 9時間)
+            const jstOffsetMinutes = 540; 
+            const totalOffsetMinutes = jstOffsetMinutes + offsetMinutes;
+            
+            const jstTime = date.getTime() + totalOffsetMinutes * 60 * 1000;
+            
+            // ISO文字列 (YYYY-MM-DDTHH:MM) に変換
+            const isoString = new Date(jstTime).toISOString();
+            return isoString.slice(0, 16);
+        }
 
-    function getEorzeaMoonPhase(date = new Date()) {
-      const unixSeconds = Math.floor(date.getTime() / 1000);
-      const eorzeaDays = Math.floor(unixSeconds * 20.571428571 / 86400);
-      return eorzeaDays % 32; // 0=新月,16=満月
-    }
+        /**
+         * 現在時刻を入力フィールドに設定
+         */
+        function setCurrentTime() {
+            const now = new Date();
+            document.getElementById('input-datetime').value = toJstAdjustedIsoString(now);
+            calculate();
+        }
 
-    function getEorzeaWeatherSeed(date = new Date()) {
-      const unixSeconds = Math.floor(date.getTime() / 1000);
-      const bell = Math.floor(unixSeconds / 175) % 24;
-      const increment = (Math.floor(unixSeconds / 175 / 24) * 100) + bell;
-      const step1 = (increment << 11) ^ increment;
-      const step2 = (step1 >>> 8) ^ step1;
-      return step2 % 100;
-    }
+        /**
+         * エオルゼア時間 (Eorzea Time) を計算
+         * @param {Date} date - 判定対象のリアル時間
+         * @returns {Object} { hours, minutes }
+         */
+        function getEorzeaTime(date) {
+            const unixSeconds = Math.floor(date.getTime() / 1000);
+            // 1 ET秒 = 20.571428571 リアル秒 (144/7)
+            const EORZEA_SPEED_RATIO = 20.57142857142857;
+            const eorzeaTotalSeconds = Math.floor(unixSeconds * EORZEA_SPEED_RATIO);
+            const eorzeaDaySeconds = eorzeaTotalSeconds % 86400; // 1日 = 86400秒
+            
+            const hours = Math.floor(eorzeaDaySeconds / 3600);
+            const minutes = Math.floor((eorzeaDaySeconds % 3600) / 60);
+            return { 
+                hours: hours.toString().padStart(2, "0"), 
+                minutes: minutes.toString().padStart(2, "0") 
+            };
+        }
 
-    function analyzeEorzea(dateInput) {
-      const date = new Date(dateInput);
-      const et = getEorzeaTime(date);
-      const moon = getEorzeaMoonPhase(date);
-      const seed = getEorzeaWeatherSeed(date);
-      return {
-        realTime: date.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }),
-        eorzeaTime: `${et.hours.toString().padStart(2,"0")}:${et.minutes.toString().padStart(2,"0")}`,
-        moonPhase: moon,
-        weatherSeed: seed
-      };
-    }
+        /**
+         * 月齢 (Moon Phase) を計算
+         * @param {Date} date - 判定対象のリアル時間
+         * @returns {number} 0〜31 の数値 (0=新月, 16=満月)
+         */
+        function getEorzeaMoonPhase(date) {
+            const unixSeconds = Math.floor(date.getTime() / 1000);
+            const EORZEA_SPEED_RATIO = 20.57142857142857;
+            // ETの総経過日数を計算
+            const eorzeaDays = Math.floor(unixSeconds * EORZEA_SPEED_RATIO / 86400);
+            const phase = eorzeaDays % 32; // 0=新月, 16=満月
+            return phase;
+        }
 
-    // === モーダル制御 ===
-    const modal = document.getElementById("myModal");
-    const btn = document.getElementById("openModalBtn");
-    const span = document.getElementsByClassName("close")[0];
-    const submitBtn = document.getElementById("submitBtn");
+        /**
+         * 天候シード計算 (新しいロジック)
+         * この値はエリアに依存しない共通の値です。
+         * @param {Date} date - 判定対象のリアル時間
+         * @returns {number} 0〜99 の値
+         */
+        function getEorzeaWeatherSeed(date) {
+            const unixSeconds = Math.floor(date.getTime() / 1000);
+            
+            // 1 ET hour = 175 real seconds
+            const eorzeanHours = Math.floor(unixSeconds / 175);
+            const eorzeanDays = Math.floor(eorzeanHours / 24);
+            
+            // Compute which of the 3 time chunks the hour falls in (0, 8, or 16)
+            let timeChunk = (eorzeanHours % 24) - (eorzeanHours % 8);
+            
+            // Adjust time chunk so that 00:00 is 0, 08:00 is 8, 16:00 is 16
+            timeChunk = (timeChunk + 8) % 24; 
 
-    btn.onclick = () => { modal.style.display = "block"; };
-    span.onclick = () => { modal.style.display = "none"; };
-    window.onclick = (event) => { if (event.target == modal) modal.style.display = "none"; };
+            // The number of Eorzean days and the time chunk form the seed that is hashed.
+            const seed = eorzeanDays * 100 + timeChunk; 
+            
+            // Do a little hashing (32-bit operations simulated by JS engine)
+            const step1 = (seed << 11) ^ seed;
+            const step2 = (step1 >>> 8) ^ step1;
+            
+            return step2 % 100;
+        }
 
-    submitBtn.onclick = () => {
-      const datetime = document.getElementById("datetime").value;
-      if (!datetime) return;
-      const result = analyzeEorzea(datetime);
-      document.getElementById("result").innerHTML = `
-        <strong>リアル日時:</strong> ${result.realTime}<br>
-        <strong>エオルゼア時間:</strong> ${result.eorzeaTime}<br>
-        <strong>月齢:</strong> ${result.moonPhase}<br>
-        <strong>天候シード:</strong> ${result.weatherSeed}
-      `;
-      modal.style.display = "none";
-    };
-  </script>
+        // 天候決定関数は不要になったため削除
+
+        // --- 3. メイン計算と表示ロジック ---
+
+        /**
+         * 入力値を取得し、計算を実行し、結果を表示する
+         */
+        function calculate() {
+            const inputElement = document.getElementById('input-datetime');
+            const inputTime = inputElement.value;
+            
+            if (!inputTime) {
+                alertBox('時刻を入力してください。');
+                return;
+            }
+
+            // JST文字列をDateオブジェクトに変換
+            // JSTとしてパースさせるために、タイムゾーン情報として+09:00を付与
+            const jstDate = new Date(inputTime + ':00+09:00');
+
+            if (isNaN(jstDate.getTime())) {
+                alertBox('無効な日付形式です。');
+                return;
+            }
+
+            // 計算実行
+            const et = getEorzeaTime(jstDate);
+            const seed = getEorzeaWeatherSeed(jstDate); // エリアに依存しない共通シード
+            const moon = getEorzeaMoonPhase(jstDate);
+
+            // 結果の表示
+            document.getElementById('et-time').textContent = `${et.hours}:${et.minutes}`;
+            document.getElementById('moon-phase').innerHTML = `${moon} <span class="text-base text-slate-400">/ 31</span>`;
+            document.getElementById('weather-seed').textContent = seed.toString();
+
+            // Urqopacha関連の表示処理は削除
+        }
+
+        // Urqopacha関連の表示処理関数は削除
+        
+        /**
+         * カスタムアラートボックス
+         */
+        function alertBox(message) {
+            const modalId = 'custom-alert-modal';
+            let modal = document.getElementById(modalId);
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = modalId;
+                modal.className = 'modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 transition-opacity duration-300';
+                modal.style.opacity = '0';
+                modal.innerHTML = `
+                    <div class="bg-slate-700 p-6 rounded-lg max-w-sm w-full shadow-2xl transform scale-95 transition-transform duration-300">
+                        <h3 class="text-xl font-bold text-red-400 mb-3">注意</h3>
+                        <p id="alert-message" class="text-slate-200 mb-4"></p>
+                        <button onclick="closeAlertBox('${modalId}')" class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2 rounded-lg transition duration-150">
+                            閉じる
+                        </button>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+            }
+
+            document.getElementById('alert-message').textContent = message;
+            
+            // アニメーションのため遅延
+            setTimeout(() => {
+                modal.style.opacity = '1';
+                modal.querySelector('div').style.transform = 'scale(1)';
+            }, 10);
+        }
+
+        function closeAlertBox(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.style.opacity = '0';
+                modal.querySelector('div').style.transform = 'scale(0.95)';
+                setTimeout(() => {
+                    modal.remove();
+                }, 300);
+            }
+        }
+        
+        // 初期化処理
+        window.onload = function() {
+            setCurrentTime(); // ページロード時に現在時刻を設定し、計算を実行
+        }
+
+    </script>
 </body>
 </html>
